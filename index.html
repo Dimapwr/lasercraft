@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LaserCraft — Лазерне чищення авто та металу</title>
+<meta name="description" content="Мобільне та стаціонарне лазерне чищення деталей авто, металу та поверхонь. Швидко, точно, без хімії.">
+
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+<script>
+  tailwind.config = {
+    darkMode: 'class',
+    theme: {
+      extend: {
+        fontFamily: {
+          display: ['Space Grotesk', 'sans-serif'],
+          body: ['Inter', 'sans-serif'],
+          mono: ['JetBrains Mono', 'monospace'],
+        },
+        colors: {
+          laser: {
+            DEFAULT: '#10e7b8',
+            cyan: '#22d3ee',
+          },
+        },
+        animation: {
+          'scan': 'scan 3s ease-in-out infinite',
+          'scan-x': 'scanx 2.5s ease-in-out infinite',
+          'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+          'fade-up': 'fadeup 0.6s ease-out forwards',
+          'slide-down': 'slidedown 0.35s ease-out forwards',
+        },
+        keyframes: {
+          scan: {
+            '0%, 100%': { transform: 'translateY(0%)', opacity: '0.9' },
+            '50%': { transform: 'translateY(2000%)', opacity: '0.4' },
+          },
+          scanx: {
+            '0%, 100%': { left: '0%' },
+            '50%': { left: '100%' },
+          },
+          fadeup: {
+            '0%': { opacity: '0', transform: 'translateY(16px)' },
+            '100%': { opacity: '1', transform: 'translateY(0)' },
+          },
+          slidedown: {
+            '0%': { opacity: '0', maxHeight: '0' },
+            '100%': { opacity: '1', maxHeight: '200px' },
+          },
+        },
+      },
+    },
+  }
+</script>
+
+<style>
+  :root {
+    --bg: #020617;
+    --surface: #0f172a;
+    --surface-raised: #1e293b;
+    --accent: #10e7b8;
+    --accent-cyan: #22d3ee;
+    --text: #e2e8f0;
+    --text-muted: #94a3b8;
+    --danger: #f43f5e;
+    --border: rgba(148, 163, 184, 0.15);
+  }
+  html.light {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-raised: #f1f5f9;
+    --accent: #0d9488;
+    --accent-cyan: #0891b2;
+    --text: #0f172a;
+    --text-muted: #475569;
+    --danger: #e11d48;
+    --border: rgba(15, 23, 42, 0.1);
+  }
+  * { transition: background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease; }
+  body { background-color: var(--bg); color: var(--text); }
+  .bg-surface { background-color: var(--surface); }
+  .bg-surface-raised { background-color: var(--surface-raised); }
+  .border-app { border-color: var(--border); }
+  .text-muted { color: var(--text-muted); }
+  .text-accent { color: var(--accent); }
+  .bg-accent { background-color: var(--accent); }
+  .border-accent { border-color: var(--accent); }
+
+  .laser-glow {
+    box-shadow: 0 0 20px -4px var(--accent), 0 0 4px -1px var(--accent-cyan);
+  }
+  .laser-text-glow {
+    text-shadow: 0 0 18px rgba(16, 231, 184, 0.45);
+  }
+  html.light .laser-text-glow { text-shadow: none; }
+
+  .grid-bg {
+    background-image:
+      linear-gradient(rgba(16, 231, 184, 0.06) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(16, 231, 184, 0.06) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+  html.light .grid-bg {
+    background-image:
+      linear-gradient(rgba(13, 148, 136, 0.08) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(13, 148, 136, 0.08) 1px, transparent 1px);
+  }
+
+  .scan-line {
+    position: absolute;
+    left: 0; right: 0; top: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--accent), var(--accent-cyan), transparent);
+    filter: blur(0.5px);
+  }
+
+  /* Before/After slider */
+  .ba-slider { position: relative; overflow: hidden; border-radius: 1rem; user-select: none; touch-action: none; cursor: ew-resize; aspect-ratio: 4/3; }
+  .ba-slider img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+  .ba-after-wrap { position: absolute; top: 0; left: 0; height: 100%; width: 50%; overflow: hidden; }
+  .ba-handle {
+    position: absolute; top: 0; bottom: 0; left: 50%;
+    width: 3px; background: var(--accent); transform: translateX(-50%);
+    box-shadow: 0 0 16px var(--accent);
+  }
+  .ba-handle::after {
+    content: '⇔';
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 44px; height: 44px;
+    background: var(--accent);
+    color: #02110c;
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px; font-weight: bold;
+    box-shadow: 0 0 0 4px rgba(16,231,184,0.18), 0 4px 12px rgba(0,0,0,0.4);
+  }
+  .ba-label {
+    position: absolute; top: 12px; padding: 4px 10px; border-radius: 6px;
+    font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.05em;
+    background: rgba(2, 6, 23, 0.65); color: #fff; backdrop-filter: blur(4px);
+    text-transform: uppercase;
+  }
+
+  input[type="range"].ba-range {
+    position: absolute; inset: 0; width: 100%; height: 100%; margin: 0;
+    opacity: 0; cursor: ew-resize; -webkit-appearance: none;
+  }
+
+  /* Star rating */
+  .star-input { cursor: pointer; transition: transform 0.15s ease; }
+  .star-input:hover { transform: scale(1.15); }
+
+  /* Custom scrollbar for admin tables */
+  .scroll-thin::-webkit-scrollbar { height: 6px; width: 6px; }
+  .scroll-thin::-webkit-scrollbar-thumb { background: var(--accent); border-radius: 3px; }
+
+  .flatpickr-calendar { font-family: 'Inter', sans-serif; }
+
+  [x-cloak] { display: none !important; }
+
+  .toast-enter { animation: fadeup 0.3s ease-out forwards; }
+</style>
+</head>
+<body class="font-body antialiased min-h-screen">
+
+<!-- ============ HEADER ============ -->
+<header class="fixed top-0 left-0 right-0 z-50 backdrop-blur-md bg-surface/80 border-b border-app">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+    <a href="#top" class="flex items-center gap-2 font-display font-bold text-lg">
+      <span class="relative flex h-2.5 w-2.5">
+        <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent opacity-60"></span>
+        <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-accent"></span>
+      </span>
+      LASER<span class="text-accent">CRAFT</span>
+    </a>
+
+    <nav class="hidden md:flex items-center gap-8 text-sm font-medium text-muted">
+      <a href="#services" class="hover:text-accent transition-colors">Послуги</a>
+      <a href="#portfolio" class="hover:text-accent transition-colors">До/Після</a>
+      <a href="#booking" class="hover:text-accent transition-colors">Бронювання</a>
+      <a href="#reviews" class="hover:text-accent transition-colors">Відгуки</a>
+    </nav>
+
+    <div class="flex items-center gap-3">
+      <button id="themeToggle" aria-label="Перемкнути тему" class="w-10 h-10 rounded-full border border-app flex items-center justify-center hover:border-accent transition-colors">
+        <svg id="iconMoon" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 1020.354 15.354z"/></svg>
+        <svg id="iconSun" class="w-5 h-5 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+      </button>
+      <a href="#booking" class="hidden sm:inline-flex items-center px-5 py-2 rounded-full bg-accent text-slate-950 font-semibold text-sm hover:opacity-90 transition-opacity laser-glow">
+        Записатись
+      </a>
+    </div>
+  </div>
+</header>
+
+<!-- ============ HERO ============ -->
+<section id="top" class="relative grid-bg overflow-hidden pt-32 pb-20 px-4 sm:px-6 lg:px-8">
+  <div class="absolute inset-0 pointer-events-none overflow-hidden">
+    <div class="scan-line animate-scan"></div>
+  </div>
+
+  <div class="max-w-7xl mx-auto grid lg:grid-cols-2 gap-12 items-center relative">
+    <div class="animate-fade-up">
+      <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-accent text-accent text-xs font-mono uppercase tracking-wider mb-6">
+        <span class="w-1.5 h-1.5 rounded-full bg-accent"></span>
+        Мобільний та стаціонарний сервіс
+      </span>
+      <h1 class="font-display text-4xl sm:text-5xl lg:text-6xl font-bold leading-[1.05] mb-6">
+        Лазер знімає <span class="text-accent laser-text-glow">бруд і корозію</span>.
+        Метал залишається.
+      </h1>
+      <p class="text-muted text-lg max-w-lg mb-8">
+        Чищення деталей авто, дисків та металевих поверхонь променем — без хімії, абразиву та шкоди для основи. Приїдемо до вас або прийміть деталь у майстерні.
+      </p>
+      <div class="flex flex-wrap gap-4 mb-10">
+        <a href="#booking" class="px-6 py-3.5 rounded-full bg-accent text-slate-950 font-semibold hover:opacity-90 transition-opacity laser-glow">
+          Забронювати чищення
+        </a>
+        <a href="#portfolio" class="px-6 py-3.5 rounded-full border border-app font-semibold hover:border-accent transition-colors">
+          Дивитись результати
+        </a>
+      </div>
+      <div class="grid grid-cols-3 gap-6 max-w-md font-mono">
+        <div>
+          <div class="text-2xl font-bold text-accent">500+</div>
+          <div class="text-xs text-muted mt-1">деталей очищено</div>
+        </div>
+        <div>
+          <div class="text-2xl font-bold text-accent">0%</div>
+          <div class="text-xs text-muted mt-1">хімічних абразивів</div>
+        </div>
+        <div>
+          <div class="text-2xl font-bold text-accent">~1-4г</div>
+          <div class="text-xs text-muted mt-1">середній час</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="relative animate-fade-up" style="animation-delay: 0.15s">
+      <div class="ba-slider laser-glow" id="heroSlider">
+        <img src="https://images.unsplash.com/photo-1530046339160-ce3e530c7d2f?w=900&q=80" alt="До чищення" class="ba-before">
+        <div class="ba-after-wrap">
+          <img src="https://images.unsplash.com/photo-1492144534655-ae79c964c9d7?w=900&q=80" alt="Після чищення">
+        </div>
+        <span class="ba-label" style="right:12px;">Після</span>
+        <span class="ba-label" style="left:12px;">До</span>
+        <div class="ba-handle"></div>
+        <input type="range" class="ba-range" min="0" max="100" value="50" aria-label="Порівняти до і після">
+      </div>
+      <p class="text-center text-xs text-muted font-mono mt-3">← перетягніть, щоб порівняти →</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SERVICES ============ -->
+<section id="services" class="py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+  <div class="text-center mb-14">
+    <span class="text-accent font-mono text-xs uppercase tracking-widest">Послуги</span>
+    <h2 class="font-display text-3xl sm:text-4xl font-bold mt-3">Що ми чистимо</h2>
+    <p class="text-muted mt-3 max-w-xl mx-auto">Час та вартість залежать від розміру деталі — система бронювання нижче автоматично враховує тривалість.</p>
+  </div>
+
+  <div class="grid sm:grid-cols-3 gap-6">
+    <div class="bg-surface border border-app rounded-2xl p-6 hover:border-accent transition-colors">
+      <div class="w-12 h-12 rounded-xl bg-accent/10 flex items-center justify-center text-accent mb-4">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3"/></svg>
+      </div>
+      <h3 class="font-display font-semibold text-lg mb-2">Гальмівні суппорти</h3>
+      <p class="text-muted text-sm mb-4">Дрібні деталі — швидке та точне зняття нагару й корозії.</p>
+      <div class="flex items-center justify-between font-mono text-sm">
+        <span class="text-accent font-semibold">від 400 грн</span>
+        <span class="text-muted">~1 година</span>
+      </div>
+    </div>
+
+    <div class="bg-surface border border-app rounded-2xl p-6 hover:border-accent transition-colors">
+      <div class="w-12 h-12 rounded-xl bg-accent/10 flex items-center justify-center text-accent mb-4">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke-width="2"/><circle cx="12" cy="12" r="3" stroke-width="2"/></svg>
+      </div>
+      <h3 class="font-display font-semibold text-lg mb-2">Диски (Wheel Rims)</h3>
+      <p class="text-muted text-sm mb-4">Великі деталі — повне відновлення поверхні без зняття геометрії.</p>
+      <div class="flex items-center justify-between font-mono text-sm">
+        <span class="text-accent font-semibold">від 600 грн</span>
+        <span class="text-muted">~2 години</span>
+      </div>
+    </div>
+
+    <div class="bg-surface border border-app rounded-2xl p-6 hover:border-accent transition-colors">
+      <div class="w-12 h-12 rounded-xl bg-accent/10 flex items-center justify-center text-accent mb-4">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 13h18M3 13a2 2 0 01-2-2V8a2 2 0 012-2h18a2 2 0 012 2v3a2 2 0 01-2 2M3 13v6a2 2 0 002 2h14a2 2 0 002-2v-6"/></svg>
+      </div>
+      <h3 class="font-display font-semibold text-lg mb-2">Кузов / складне чищення</h3>
+      <p class="text-muted text-sm mb-4">Повна обробка кузова чи великих металевих площин.</p>
+      <div class="flex items-center justify-between font-mono text-sm">
+        <span class="text-accent font-semibold">від 1200 грн/м²</span>
+        <span class="text-muted">~4 години</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ PORTFOLIO (Before/After gallery) ============ -->
+<section id="portfolio" class="py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto bg-surface/40">
+  <div class="text-center mb-14">
+    <span class="text-accent font-mono text-xs uppercase tracking-widest">Портфоліо</span>
+    <h2 class="font-display text-3xl sm:text-4xl font-bold mt-3">До та після</h2>
+    <p class="text-muted mt-3 max-w-xl mx-auto">Перетягніть слайдер на кожному прикладі.</p>
+  </div>
+
+  <div class="grid md:grid-cols-3 gap-6">
+    <div>
+      <div class="ba-slider" data-ba>
+        <img class="ba-before" src="https://images.unsplash.com/photo-1530046339160-ce3e530c7d2f?w=700&q=80" alt="До">
+        <div class="ba-after-wrap"><img src="https://images.unsplash.com/photo-1492144534655-ae79c964c9d7?w=700&q=80" alt="Після"></div>
+        <span class="ba-label" style="left:12px;">До</span>
+        <span class="ba-label" style="right:12px;">Після</span>
+        <div class="ba-handle"></div>
+        <input type="range" class="ba-range" min="0" max="100" value="50" aria-label="Порівняти">
+      </div>
+      <p class="text-sm text-muted mt-3 font-mono">Гальмівний суппорт</p>
+    </div>
+    <div>
+      <div class="ba-slider" data-ba>
+        <img class="ba-before" src="https://images.unsplash.com/photo-1599256871439-eef589a9b41f?w=700&q=80" alt="До">
+        <div class="ba-after-wrap"><img src="https://images.unsplash.com/photo-1605559424843-9e4c228bf1c2?w=700&q=80" alt="Після"></div>
+        <span class="ba-label" style="left:12px;">До</span>
+        <span class="ba-label" style="right:12px;">Після</span>
+        <div class="ba-handle"></div>
+        <input type="range" class="ba-range" min="0" max="100" value="50" aria-label="Порівняти">
+      </div>
+      <p class="text-sm text-muted mt-3 font-mono">Диск (rim)</p>
+    </div>
+    <div>
+      <div class="ba-slider" data-ba>
+        <img class="ba-before" src="https://images.unsplash.com/photo-1605559424843-9e4c228bf1c2?w=700&q=80" alt="До">
+        <div class="ba-after-wrap"><img src="https://images.unsplash.com/photo-1492144534655-ae79c964c9d7?w=700&q=80" alt="Після"></div>
+        <span class="ba-label" style="left:12px;">До</span>
+        <span class="ba-label" style="right:12px;">Після</span>
+        <div class="ba-handle"></div>
+        <input type="range" class="ba-range" min="0" max="100" value="50" aria-label="Порівняти">
+      </div>
+      <p class="text-sm text-muted mt-3 font-mono">Кузовна панель</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ BOOKING ============ -->
+<section id="booking" class="py-20 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto">
+  <div class="text-center mb-12">
+    <span class="text-accent font-mono text-xs uppercase tracking-widest">Бронювання</span>
+    <h2 class="font-display text-3xl sm:text-4xl font-bold mt-3">Записатись на чищення</h2>
+    <p class="text-muted mt-3">Оберіть послугу, дату та вільний час — зайняті слоти заблоковані автоматично.</p>
+  </div>
+
+  <form id="bookingForm" class="bg-surface border border-app rounded-2xl p-6 sm:p-8 space-y-6" novalidate>
+
+    <div class="grid sm:grid-cols-2 gap-6">
+      <div>
+        <label class="block text-sm font-medium mb-2" for="bName">Ім'я</label>
+        <input id="bName" name="name" required type="text" placeholder="Ваше ім'я"
+          class="w-full rounded-xl bg-surface-raised border border-app px-4 py-3 focus:outline-none focus:border-accent">
+      </div>
+      <div>
+        <label class="block text-sm font-medium mb-2" for="bPhone">Телефон</label>
+        <input id="bPhone" name="phone" required type="tel" placeholder="+380 (XX) XXX-XX-XX"
+          class="w-full rounded-xl bg-surface-raised border border-app px-4 py-3 focus:outline-none focus:border-accent font-mono">
+      </div>
+    </div>
+
+    <div>
+      <label class="block text-sm font-medium mb-2" for="bService">Тип послуги</label>
+      <select id="bService" name="service" required
+        class="w-full rounded-xl bg-surface-raised border border-app px-4 py-3 focus:outline-none focus:border-accent">
+        <option value="">Оберіть послугу</option>
+        <option value="caliper" data-price="400" data-duration="1">Гальмівні суппорти — від 400 грн (1 год)</option>
+        <option value="rim" data-price="600" data-duration="2">Диски (Wheel Rims) — від 600 грн (2 год)</option>
+        <option value="body" data-price="1200" data-duration="4">Кузов / складне чищення — від 1200 грн/м² (4 год)</option>
+        <option value="mobile" data-price="0" data-duration="2">Мобільний виїзд (за адресою)</option>
+      </select>
+    </div>
+
+    <div id="addressWrap" class="hidden overflow-hidden">
+      <label class="block text-sm font-medium mb-2" for="bAddress">Вкажіть вулицю та номер будинку для виїзду майстра</label>
+      <input id="bAddress" name="address" type="text" placeholder="напр. вул. Шевченка, 12"
+        class="w-full rounded-xl bg-surface-raised border border-app px-4 py-3 focus:outline-none focus:border-accent">
+    </div>
+
+    <div class="grid sm:grid-cols-2 gap-6">
+      <div>
+        <label class="block text-sm font-medium mb-2" for="bDate">Дата</label>
+        <input id="bDate" name="date" required type="text" placeholder="Оберіть дату" readonly
+          class="w-full rounded-xl bg-surface-raised border border-app px-4 py-3 focus:outline-none focus:border-accent cursor-pointer">
+      </div>
+      <div>
+        <label class="block text-sm font-medium mb-2">Час</label>
+        <div id="timeSlots" class="grid grid-cols-3 gap-2 font-mono text-sm">
+          <span class="text-muted text-xs col-span-3">Спочатку оберіть дату та послугу</span>
+        </div>
+        <input type="hidden" id="bTime" name="time" required>
+      </div>
+    </div>
+
+    <div>
+      <label class="block text-sm font-medium mb-2" for="bPromo">Промокод</label>
+      <div class="flex gap-3">
+        <input id="bPromo" type="text" placeholder="Введіть код"
+          class="flex-1 rounded-xl bg-surface-raised border border-app px-4 py-3 focus:outline-none focus:border-accent font-mono uppercase">
+        <button type="button" id="applyPromoBtn" class="px-5 rounded-xl border border-accent text-accent font-semibold hover:bg-accent hover:text-slate-950 transition-colors">
+          Застосувати
+        </button>
+      </div>
+      <p id="promoMsg" class="text-sm mt-2 hidden"></p>
+    </div>
+
+    <div class="bg-surface-raised rounded-xl p-5 flex items-center justify-between">
+      <span class="text-muted text-sm">Орієнтовна вартість</span>
+      <div class="text-right">
+        <div id="priceOriginal" class="text-sm text-muted line-through hidden font-mono"></div>
+        <div id="priceFinal" class="text-2xl font-display font-bold text-accent font-mono">— грн</div>
+      </div>
+    </div>
+
+    <button type="submit" id="submitBookingBtn" class="w-full py-4 rounded-xl bg-accent text-slate-950 font-display font-semibold text-lg hover:opacity-90 transition-opacity laser-glow">
+      Підтвердити запис
+    </button>
+    <p id="bookingMsg" class="text-sm text-center hidden"></p>
+  </form>
+</section>
+
+<!-- ============ REVIEWS ============ -->
+<section id="reviews" class="py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto bg-surface/40">
+  <div class="text-center mb-12">
+    <span class="text-accent font-mono text-xs uppercase tracking-widest">Відгуки</span>
+    <h2 class="font-display text-3xl sm:text-4xl font-bold mt-3">Що кажуть клієнти</h2>
+  </div>
+
+  <div id="reviewsGrid" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-6 mb-14">
+    <div class="text-center col-span-full text-muted font-mono text-sm py-8">Завантаження відгуків...</div>
+  </div>
+
+  <div class="max-w-xl mx-auto bg-surface border border-app rounded-2xl p-6 sm:p-8">
+    <h3 class="font-display font-semibold text-xl mb-5">Залишити відгук</h3>
+    <form id="reviewForm" class="space-y-5" novalidate>
+      <div>
+        <label class="block text-sm font-medium mb-2" for="rName">Ім'я</label>
+        <input id="rName" required type="text" placeholder="Ваше ім'я"
+          class="w-full rounded-xl bg-surface-raised border border-app px-4 py-3 focus:outline-none focus:border-accent">
+      </div>
+      <div>
+        <label class="block text-sm font-medium mb-2">Оцінка</label>
+        <div id="starInput" class="flex gap-1 text-3xl" data-rating="0">
+          <span class="star-input text-muted" data-star="1">★</span>
+          <span class="star-input text-muted" data-star="2">★</span>
+          <span class="star-input text-muted" data-star="3">★</span>
+          <span class="star-input text-muted" data-star="4">★</span>
+          <span class="star-input text-muted" data-star="5">★</span>
+        </div>
+      </div>
+      <div>
+        <label class="block text-sm font-medium mb-2" for="rText">Відгук</label>
+        <textarea id="rText" required rows="3" placeholder="Поділіться вашим досвідом..."
+          class="w-full rounded-xl bg-surface-raised border border-app px-4 py-3 focus:outline-none focus:border-accent resize-none"></textarea>
+      </div>
+      <button type="submit" class="w-full py-3.5 rounded-xl bg-accent text-slate-950 font-semibold hover:opacity-90 transition-opacity">
+        Опублікувати відгук
+      </button>
+      <p id="reviewMsg" class="text-sm text-center hidden"></p>
+    </form>
+  </div>
+</section>
+
+<!-- ============ FOOTER ============ -->
+<footer class="border-t border-app py-10 px-4 sm:px-6 lg:px-8 text-center">
+  <p class="font-display font-bold text-lg mb-2">LASER<span class="text-accent">CRAFT</span></p>
+  <p class="text-muted text-sm">Лазерне чищення авто та металу — Україна</p>
+  <button id="openAdminBtn" class="mt-4 text-xs text-muted hover:text-accent font-mono underline underline-offset-4">
+    Адмін-панель
+  </button>
+</footer>
+
+<!-- ============ TOAST ============ -->
+<div id="toast" class="fixed bottom-6 right-6 z-[100] hidden max-w-sm"></div>
+
+<!-- ============ ADMIN MODAL ============ -->
+<div id="adminOverlay" class="hidden fixed inset-0 z-[90] bg-black/70 backdrop-blur-sm flex items-start sm:items-center justify-center p-4 overflow-y-auto">
+  <div class="bg-surface border border-app rounded-2xl w-full max-w-5xl my-8 relative">
+    <button id="closeAdminBtn" class="absolute top-4 right-4 w-9 h-9 rounded-full border border-app flex items-center justify-center hover:border-accent">✕</button>
+
+    <!-- Login -->
+    <div id="adminLogin" class="p-8 max-w-sm mx-auto">
+      <h3 class="font-display font-bold text-2xl mb-1 text-center">Адмін-панель</h3>
+      <p class="text-muted text-sm text-center mb-6">Введіть облікові дані</p>
+      <form id="adminLoginForm" class="space-y-4">
+        <input id="adminUser" type="text" placeholder="Логін" required autocomplete="username"
+          class="w-full rounded-xl bg-surface-raised border border-app px-4 py-3 focus:outline-none focus:border-accent">
+        <input id="adminPass" type="password" placeholder="Пароль" required autocomplete="current-password"
+          class="w-full rounded-xl bg-surface-raised border border-app px-4 py-3 focus:outline-none focus:border-accent">
+        <button type="submit" class="w-full py-3 rounded-xl bg-accent text-slate-950 font-semibold hover:opacity-90">Увійти</button>
+        <p id="adminLoginError" class="text-sm text-center hidden" style="color:var(--danger)">Невірний логін або пароль</p>
+      </form>
+    </div>
+
+    <!-- Dashboard -->
+    <div id="adminDashboard" class="hidden p-6 sm:p-8">
+      <div class="flex items-center justify-between mb-6">
+        <h3 class="font-display font-bold text-2xl">Адмін-панель</h3>
+        <button id="adminLogoutBtn" class="text-sm text-muted hover:text-danger font-mono">Вийти</button>
+      </div>
+
+      <div class="flex gap-2 mb-6 border-b border-app">
+        <button data-tab="orders" class="admin-tab px-4 py-3 font-medium border-b-2 border-accent text-accent">Заявки</button>
+        <button data-tab="reviews" class="admin-tab px-4 py-3 font-medium border-b-2 border-transparent text-muted">Відгуки</button>
+        <button data-tab="promos" class="admin-tab px-4 py-3 font-medium border-b-2 border-transparent text-muted">Промокоди</button>
+      </div>
+
+      <!-- Orders tab -->
+      <div id="tabOrders" class="admin-panel">
+        <div class="flex flex-wrap gap-3 mb-4">
+          <input id="orderSearch" type="text" placeholder="Пошук за ім'ям, телефоном, адресою..."
+            class="flex-1 min-w-[200px] rounded-xl bg-surface-raised border border-app px-4 py-2.5 text-sm focus:outline-none focus:border-accent">
+          <input id="orderDateFilter" type="text" placeholder="Фільтр за датою"
+            class="rounded-xl bg-surface-raised border border-app px-4 py-2.5 text-sm focus:outline-none focus:border-accent">
+        </div>
+        <div class="overflow-x-auto scroll-thin">
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="text-left text-muted border-b border-app font-mono text-xs uppercase">
+                <th class="py-2 pr-4">Дата/Час</th>
+                <th class="py-2 pr-4">Ім'я</th>
+                <th class="py-2 pr-4">Телефон</th>
+                <th class="py-2 pr-4">Послуга</th>
+                <th class="py-2 pr-4">Адреса</th>
+                <th class="py-2 pr-4">Ціна</th>
+                <th class="py-2 pr-4"></th>
+              </tr>
+            </thead>
+            <tbody id="ordersTableBody"></tbody>
+          </table>
+        </div>
+        <p id="ordersEmpty" class="hidden text-muted text-sm text-center py-8">Немає заявок</p>
+      </div>
+
+      <!-- Reviews tab -->
+      <div id="tabReviews" class="admin-panel hidden">
+        <div id="adminReviewsList" class="space-y-3"></div>
+        <p id="reviewsEmpty" class="hidden text-muted text-sm text-center py-8">Немає відгуків</p>
+      </div>
+
+      <!-- Promos tab -->
+      <div id="tabPromos" class="admin-panel hidden">
+        <form id="promoCreateForm" class="grid sm:grid-cols-4 gap-3 mb-6">
+          <input id="promoCode" required type="text" placeholder="КОД" class="rounded-xl bg-surface-raised border border-app px-3 py-2.5 text-sm font-mono uppercase focus:outline-none focus:border-accent">
+          <input id="promoDiscount" required type="number" min="1" max="100" placeholder="% знижки" class="rounded-xl bg-surface-raised border border-app px-3 py-2.5 text-sm focus:outline-none focus:border-accent">
+          <input id="promoMax" required type="number" min="1" placeholder="Макс. використань" class="rounded-xl bg-surface-raised border border-app px-3 py-2.5 text-sm focus:outline-none focus:border-accent">
+          <button type="submit" class="rounded-xl bg-accent text-slate-950 font-semibold text-sm hover:opacity-90">Створити</button>
+        </form>
+        <div class="overflow-x-auto scroll-thin">
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="text-left text-muted border-b border-app font-mono text-xs uppercase">
+                <th class="py-2 pr-4">Код</th>
+                <th class="py-2 pr-4">Знижка</th>
+                <th class="py-2 pr-4">Використано</th>
+                <th class="py-2 pr-4">Статус</th>
+                <th class="py-2 pr-4"></th>
+              </tr>
+            </thead>
+            <tbody id="promosTableBody"></tbody>
+          </table>
+        </div>
+        <p id="promosEmpty" class="hidden text-muted text-sm text-center py-8">Немає промокодів</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
